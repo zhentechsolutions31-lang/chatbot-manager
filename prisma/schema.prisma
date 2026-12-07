@@ -1,0 +1,728 @@
+// ============================================================
+// Unified Multi-Channel AI Business Chatbot Platform
+// MySQL 8 + Prisma â€” complete schema
+// ============================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL") // mysql://user:pass@host:3306/chatbot?connection_limit=10
+}
+
+// ------------------------------------------------------------
+// ENUMS
+// ------------------------------------------------------------
+
+enum UserRole {
+  ADMIN
+  AGENT
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  AGENT
+}
+
+enum ChannelType {
+  TELEGRAM
+  FACEBOOK
+  WHATSAPP
+  WEBSITE
+}
+
+enum ChannelStatus {
+  ACTIVE
+  INACTIVE
+  ERROR
+  CONNECTED
+}
+
+enum ConversationStatus {
+  OPEN
+  PENDING
+  RESOLVED
+}
+
+enum ConversationMode {
+  AI
+  HUMAN
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum MessageSenderType {
+  CONTACT
+  AI
+  AGENT
+  SYSTEM
+}
+
+enum MessageContentType {
+  TEXT
+  IMAGE
+  AUDIO
+  VIDEO
+  DOCUMENT
+  LOCATION
+  STICKER
+  TEMPLATE
+  SYSTEM
+}
+
+enum MessageDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum LeadCategory {
+  ON_PAGE_SEO
+  OFF_PAGE_SEO
+  TECHNICAL_SEO
+  LOCAL_SEO
+  MERN_DEVELOPMENT
+  PHP_DEVELOPMENT
+  REACT_DEVELOPMENT
+  REACT_NATIVE_DEVELOPMENT
+  FLUTTER_DEVELOPMENT
+  OTHER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL_SENT
+  IN_PROGRESS
+  WON
+  LOST
+}
+
+enum LeadPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ServiceCategory {
+  ON_PAGE_SEO
+  OFF_PAGE_SEO
+  TECHNICAL_SEO
+  LOCAL_SEO
+  WEB_DEVELOPMENT
+  MOBILE_DEVELOPMENT
+  CUSTOM_SOFTWARE
+  OTHER
+}
+
+enum KnowledgeDocumentStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum KnowledgeDocumentType {
+  COMPANY
+  SERVICE
+  PRICING
+  FAQ
+  POLICY
+  PORTFOLIO
+  OTHER
+}
+
+enum ConversationAIStatus {
+  ACTIVE
+  PAUSED
+  FAILED
+}
+
+enum AIResponseMode {
+  AUTO
+  DRAFT
+}
+
+enum AIProviderType {
+  OLLAMA
+  OPENAI
+  GROQ
+  GEMINI
+  OPENROUTER
+  GROK
+  ANTHROPIC
+  CUSTOM
+}
+
+enum ConversationEventType {
+  CREATED
+  MESSAGE_RECEIVED
+  AI_REPLIED
+  TAKEOVER_REQUESTED
+  TAKEN_OVER
+  RELEASED_TO_AI
+  ASSIGNED
+  UNASSIGNED
+  STATUS_CHANGED
+  LEAD_CREATED
+  LEAD_UPDATED
+  LEAD_QUALIFIED
+  HANDOVER_REQUESTED
+  AI_ERROR
+  NOTE_ADDED
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+  DUPLICATE
+  REJECTED
+}
+
+enum NotificationType {
+  NEW_LEAD
+  TAKEOVER_REQUESTED
+  HUMAN_MESSAGE_WAITING
+  CONVERSATION_ASSIGNED
+  CHANNEL_ERROR
+  SYSTEM
+}
+
+// ------------------------------------------------------------
+// USERS & BUSINESSES (multi-tenancy core)
+// ------------------------------------------------------------
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String // bcrypt — never plaintext, never returned by APIs
+  role         UserRole  @default(AGENT) // global fallback role; per-business role lives on BusinessMembership
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  memberships           BusinessMembership[]
+  assignedConversations Conversation[]           @relation("ConversationAssignee")
+  sentMessages          Message[]                @relation("MessageSender")
+  assignmentsMade       ConversationAssignment[] @relation("AssignmentAssigner")
+  assignmentsReceived   ConversationAssignment[] @relation("AssignmentAssignee")
+  assignedLeads         Lead[]                   @relation("LeadAssignee")
+  conversationEvents    ConversationEvent[]
+  notifications         Notification[]
+
+  @@index([role, isActive])
+}
+
+model Business {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique // used in widget embed + future SaaS subdomains
+  description String?   @db.Text
+  logoUrl     String?
+  website     String?
+  email       String?
+  phone       String?
+  timezone    String    @default("UTC")
+  isActive    Boolean   @default(true)
+  deletedAt   DateTime? // soft delete
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  memberships       BusinessMembership[]
+  channels          Channel[]
+  channelConfigs    ChannelConfiguration[]
+  contacts          Contact[]
+  contactIdentities ContactIdentity[]
+  conversations     Conversation[]
+  messages          Message[]
+  leads             Lead[]
+  services          Service[]
+  portfolioItems    Portfolio[]
+  knowledgeDocs     KnowledgeDocument[]
+  knowledgeChunks   KnowledgeChunk[]
+  aiConfiguration   AIConfiguration?
+  webhookEvents     WebhookEvent[]
+  notifications     Notification[]
+}
+
+model BusinessMembership {
+  id         String         @id @default(cuid())
+  businessId String
+  userId     String
+  role       MembershipRole @default(AGENT)
+  isActive   Boolean        @default(true)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId]) // a user has exactly one role per business
+  @@index([userId])
+}
+
+// ------------------------------------------------------------
+// CHANNELS
+// ------------------------------------------------------------
+
+model Channel {
+  id         String        @id @default(cuid())
+  businessId String
+  type       ChannelType
+  name       String // e.g. "Main Telegram Bot", "WhatsApp +92 3xx"
+  status     ChannelStatus @default(INACTIVE)
+  externalId String? // bot id / Page id / WhatsApp phone_number_id / widget site key
+  isActive   Boolean       @default(true)
+  lastError  String?       @db.Text
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  business      Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  configuration ChannelConfiguration?
+  conversations Conversation[]
+  messages      Message[]
+  identities    ContactIdentity[]
+
+  @@unique([businessId, type, externalId]) // one row per connected account per business
+  @@index([businessId, type, status])
+}
+
+model ChannelConfiguration {
+  id          String   @id @default(cuid())
+  businessId  String
+  channelId   String   @unique // 1â€”1 with Channel
+  // AES-256-GCM ENVELOPE â€” see Â§1 principle 6. Shape:
+  // { v, alg, iv, authTag, data } â€” `data` is base64 ciphertext of the real
+  // credentials object ({ botToken } / { pageAccessToken, appSecret, verifyToken } /
+  // { accessToken, phoneNumberId, wabaId } / { widgetSecret }).
+  credentials Json
+  settings    Json? // non-secret per-channel settings (welcome text, widget color/position, allowed domains)
+  webhookUrl  String?
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  channel  Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([businessId])
+}
+
+// ------------------------------------------------------------
+// CONTACTS
+// ------------------------------------------------------------
+
+model Contact {
+  id          String    @id @default(cuid())
+  businessId  String
+  name        String?
+  email       String?
+  phone       String? // E.164 where known
+  avatarUrl   String?
+  language    String? // last detected language code, e.g. "en", "ur"
+  notes       String?   @db.Text
+  isTest      Boolean   @default(false) // AI test-console sandbox data
+  firstSeenAt DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  deletedAt   DateTime? // soft delete
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  business      Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  identities    ContactIdentity[]
+  conversations Conversation[]
+  leads         Lead[]
+
+  @@index([businessId, lastSeenAt])
+  @@index([businessId, email])
+  @@index([businessId, phone])
+  @@index([businessId, isTest])
+}
+
+model ContactIdentity {
+  id          String      @id @default(cuid())
+  businessId  String
+  contactId   String
+  channelId   String
+  channel     ChannelType // denormalized from Channel for fast identity lookups
+  externalId  String // Telegram user id / FB PSID / WhatsApp wa_id / widget visitor id
+  username    String? // @handle or display name on that channel
+  profileJson Json? // raw channel profile snapshot (name, photo, locale)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  businessRel Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  channelRel  Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  // Core dedupe rule: one external id maps to exactly one contact per business+channel.
+  // (Strengthens the plain [channel, externalId] rule for multi-tenancy: FB PSIDs are
+  // Page-scoped, so the same PSID string can legitimately exist under two businesses.)
+  @@unique([businessId, channel, externalId])
+  @@index([contactId])
+  @@index([channelId])
+}
+
+// ------------------------------------------------------------
+// CONVERSATIONS & MESSAGES
+// ------------------------------------------------------------
+
+model Conversation {
+  id                 String             @id @default(cuid())
+  businessId         String
+  contactId          String
+  channelId          String
+  status             ConversationStatus   @default(OPEN)
+  mode               ConversationMode     @default(AI)
+  aiStatus           ConversationAIStatus @default(ACTIVE)
+  aiError            String?              @db.Text
+  assignedToId       String?
+  subject            String?
+  externalThreadId   String? // channel-side thread id where the platform exposes one
+  unreadCount        Int                  @default(0) // denormalized; maintained in the message-ingest transaction
+  lastMessageAt      DateTime             @default(now())
+  lastMessagePreview String?              @db.VarChar(300)
+  isTest             Boolean              @default(false) // AI test-console sandbox data
+  resolvedAt         DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  business    Business                 @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  contact     Contact                  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  channelRel  Channel                  @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  assignedTo  User?                    @relation("ConversationAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages    Message[]
+  assignments ConversationAssignment[]
+  events      ConversationEvent[]
+  leads       Lead[]
+
+  @@index([businessId, status, lastMessageAt]) // unified inbox: open first, recent first
+  @@index([businessId, channelId, lastMessageAt]) // inbox filtered by channel
+  @@index([businessId, assignedToId, status]) // "my conversations" agent view
+  @@index([contactId, status]) // find-or-create open conversation for a contact
+  @@index([businessId, mode, status]) // unanswered / AI-handled queues
+  @@index([businessId, isTest, lastMessageAt]) // exclude test-console sandboxes from the inbox
+}
+
+model Message {
+  id                String             @id @default(cuid())
+  businessId        String
+  conversationId    String
+  channelId         String
+  direction         MessageDirection
+  senderType        MessageSenderType
+  sentByUserId      String? // set when senderType = AGENT
+  contentType       MessageContentType @default(TEXT)
+  body              String?            @db.Text
+  mediaUrl          String? // our storage URL â€” never a short-lived channel CDN URL
+  mediaMimeType     String?
+  mediaFileName     String?
+  externalMessageId String? // Telegram message_id / Meta mid / WhatsApp wamid / widget client id
+  replyToExternalId String?
+  isRead            Boolean            @default(false) // for INBOUND: read by an agent
+  readAt            DateTime?
+  aiMetadata        Json? // model, tokens, latencyMs, knowledgeChunkIds used â€” AI replies only
+  providerMetadata  Json? // raw channel-specific extras (reactions, delivery status)
+  deliveryStatus    MessageDeliveryStatus?
+  deliveryError     String?            @db.Text
+  createdAt         DateTime           @default(now())
+
+  business     Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  channelRel   Channel      @relation(fields: [channelId], references: [id], onDelete: Restrict)
+  sentBy       User?        @relation("MessageSender", fields: [sentByUserId], references: [id], onDelete: SetNull)
+
+  // WEBHOOK DEDUPE: a redelivered webhook hits this unique constraint instead of
+  // creating a second message. NULL externalMessageId (agent-typed replies created
+  // before send confirmation) is exempt â€” MySQL treats NULLs as distinct.
+  @@unique([channelId, externalMessageId])
+  @@index([conversationId, createdAt]) // thread fetch, chronological + cursor pagination
+  @@index([businessId, createdAt]) // reporting / retention scans
+  @@index([businessId, direction, isRead]) // unread counts
+}
+
+model ConversationAssignment {
+  id             String    @id @default(cuid())
+  businessId     String
+  conversationId String
+  assignedToId   String
+  assignedById   String? // null = system/auto-assignment
+  note           String?   @db.Text
+  unassignedAt   DateTime? // null = current assignment; set when superseded
+  createdAt      DateTime  @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  assignedTo   User         @relation("AssignmentAssignee", fields: [assignedToId], references: [id], onDelete: Cascade)
+  assignedBy   User?        @relation("AssignmentAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, unassignedAt]) // current-assignment lookup + history
+  @@index([businessId, assignedToId, unassignedAt])
+}
+
+model ConversationEvent {
+  id             String                @id @default(cuid())
+  businessId     String
+  conversationId String
+  type           ConversationEventType
+  actorUserId    String? // null = system / AI / contact-triggered
+  actorType      MessageSenderType     @default(SYSTEM)
+  payload        Json? // { fromStatus, toStatus, fromMode, toMode, reason, leadId, â€¦ }
+  createdAt      DateTime              @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt]) // conversation audit timeline
+  @@index([businessId, type, createdAt]) // takeover / handover reporting
+}
+
+// ------------------------------------------------------------
+// LEADS
+// ------------------------------------------------------------
+
+model Lead {
+  id                   String       @id @default(cuid())
+  businessId           String
+  contactId            String?
+  conversationId       String? // conversation the lead was qualified in, if any
+  category             LeadCategory @default(OTHER)
+  status               LeadStatus   @default(NEW)
+  priority             LeadPriority @default(MEDIUM)
+  name                 String?
+  email                String?
+  phone                String?
+  projectType          String? // free-text refinement of category, e.g. "POS for retail chain"
+  description          String?      @db.Text // collected requirements summary
+  budget               Decimal?     @db.Decimal(12, 2)
+  budgetCurrency       String?      @db.VarChar(3) // ISO 4217, e.g. "PKR", "USD"
+  expectedDeliveryDate DateTime?
+  sourceChannel        ChannelType?
+  assignedAgentId      String?
+  qualificationData    Json? // the Q&A the AI collected (website, city, GBP?, keywords, platformâ€¦)
+  lostReason           String?
+  wonAt                DateTime?
+  isTest               Boolean      @default(false) // AI test-console sandbox data
+  deletedAt            DateTime? // soft delete
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  business      Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  contact       Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  conversation  Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  assignedAgent User?         @relation("LeadAssignee", fields: [assignedAgentId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, status, createdAt]) // pipeline board + leads-by-status report
+  @@index([businessId, category, createdAt]) // leads-by-category report + filter
+  @@index([businessId, assignedAgentId, status])
+  @@index([businessId, sourceChannel, createdAt]) // channel ROI reporting
+  @@index([contactId])
+  @@index([businessId, isTest, createdAt])
+}
+
+// ------------------------------------------------------------
+// SERVICES & PORTFOLIO (AI reads these â€” never hardcode services in prompts)
+// ------------------------------------------------------------
+
+model Service {
+  id                String          @id @default(cuid())
+  businessId        String
+  category          ServiceCategory @default(OTHER)
+  name              String
+  slug              String
+  description       String          @db.Text
+  technologies      Json? // string[] â€” e.g. ["React", "Node.js", "MongoDB"]
+  startingPrice     Decimal?        @db.Decimal(12, 2)
+  priceCurrency     String?         @db.VarChar(3)
+  priceNote         String? // "per project" / "per month" / "starting from"
+  estimatedDelivery String? // free text, e.g. "4â€“6 weeks" â€” AI quotes this verbatim, never invents
+  isActive          Boolean         @default(true)
+  sortOrder         Int             @default(0)
+  deletedAt         DateTime? // soft delete
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  business  Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  portfolio Portfolio[]
+
+  @@unique([businessId, slug])
+  @@index([businessId, isActive, sortOrder]) // AI service lookup + admin list
+  @@index([businessId, category])
+}
+
+model Portfolio {
+  id           String    @id @default(cuid())
+  businessId   String
+  serviceId    String?
+  title        String
+  description  String?   @db.Text
+  imageUrl     String?
+  projectUrl   String?
+  technologies Json? // string[]
+  isActive     Boolean   @default(true)
+  sortOrder    Int       @default(0)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  service  Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, isActive, sortOrder])
+  @@index([serviceId])
+}
+
+// ------------------------------------------------------------
+// KNOWLEDGE BASE (RAG)
+// ------------------------------------------------------------
+
+model KnowledgeDocument {
+  id                String                  @id @default(cuid())
+  businessId        String
+  title             String
+  type              KnowledgeDocumentType  @default(OTHER)
+  sourceType        String                  @default("manual") // "manual" | "faq" | "url" | "file"
+  content           String                  @db.Text // full source text, kept for re-chunking
+  isActive          Boolean                 @default(true)
+  status            KnowledgeDocumentStatus @default(PROCESSING)
+  chunkCount        Int                     @default(0)
+  embeddingProvider String?
+  embeddingModel    String?
+  indexedAt         DateTime?
+  error             String?                 @db.Text
+  deletedAt         DateTime?
+  createdAt         DateTime                @default(now())
+  updatedAt         DateTime                @updatedAt
+
+  business Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  chunks   KnowledgeChunk[]
+
+  @@index([businessId, status])
+  @@index([businessId, isActive, type])
+}
+
+model KnowledgeChunk {
+  id         String   @id @default(cuid())
+  businessId String
+  documentId String
+  chunkIndex Int // position within the document â€” preserves reading order
+  content    String   @db.Text // the chunk text injected into prompts
+  // Embedding vector as a JSON number[]. MySQL 8 has no vector type (see Â§2.4).
+  // Dimensions must match AIConfiguration.embeddingModel (e.g. 768 for nomic-embed-text,
+  // 1024+ for qwen3-embedding). Validated in the ingestion job, never in SQL.
+  embedding  Json?
+  tokenCount Int?
+  createdAt  DateTime @default(now())
+
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  document KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@index([businessId, documentId]) // candidate fetch for similarity search
+}
+
+// ------------------------------------------------------------
+// AI CONFIGURATION
+// ------------------------------------------------------------
+
+model AIProvider {
+  id           String         @id @default(cuid())
+  type         AIProviderType
+  name         String // "Local Ollama", "Grok (xAI)", "OpenAI"
+  baseUrl      String? // Ollama: http://127.0.0.1:11434 â€” server-side only, never public
+  // Same AES-256-GCM envelope as ChannelConfiguration.credentials; null for local Ollama.
+  apiKeyCipher Json?
+  isActive     Boolean        @default(true)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  configurations AIConfiguration[]
+
+  @@index([type, isActive])
+}
+
+model AIConfiguration {
+  id                          String   @id @default(cuid())
+  businessId                  String   @unique // exactly one AI config per business
+  providerId                  String
+  fallbackProviderId          String? // optional second provider tried after primary failure
+  embeddingProviderId         String? // provider used for RAG embeddings; defaults to primary/Ollama
+  isEnabled                   Boolean  @default(true)
+  responseMode                AIResponseMode @default(AUTO)
+  chatModel                   String   @default("qwen3:4b")
+  providerModels              Json? // per-provider model overrides keyed by AIProvider.id
+  embeddingModel              String   @default("nomic-embed-text")
+  systemPrompt                String?  @db.Text
+  personality                 String? // e.g. "professional, friendly, concise"
+  temperature                 Float    @default(0.4)
+  maxTokens                   Int      @default(600)
+  historyLimit                Int      @default(20) // messages of history sent with each prompt
+  topKChunks                  Int      @default(5) // RAG chunks injected per reply
+  minSimilarity               Float    @default(0.35) // below this, the AI must say it doesn't know / hand over
+  autoHandoverOnLowConfidence Boolean  @default(true)
+  handoverConfidenceThreshold Float    @default(0.45)
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  business Business   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  provider AIProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
+
+  @@index([providerId])
+  @@index([fallbackProviderId])
+  @@index([embeddingProviderId])
+}
+
+// ------------------------------------------------------------
+// WEBHOOK LOG & NOTIFICATIONS
+// ------------------------------------------------------------
+
+model WebhookEvent {
+  id              String             @id @default(cuid())
+  businessId      String? // null until the payload is matched to a channel/business
+  channelType     ChannelType
+  externalEventId String? // Telegram update_id / Meta entry id + mid / WhatsApp message id
+  payload         Json // RAW payload, stored before any processing â€” the debugging source of truth
+  headers         Json?
+  status          WebhookEventStatus @default(RECEIVED)
+  error           String?            @db.Text
+  receivedAt      DateTime           @default(now())
+  processedAt     DateTime?
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: SetNull)
+
+  // IDEMPOTENCY: the same delivery retried by the platform hits this constraint and is
+  // recorded as a no-op instead of re-processing. NULL externalEventId rows are exempt.
+  @@unique([channelType, externalEventId])
+  @@index([status, receivedAt]) // worker pickup + stuck-event sweeps
+  @@index([businessId, receivedAt])
+}
+
+model Notification {
+  id         String           @id @default(cuid())
+  businessId String
+  userId     String? // null = all admins/agents of the business
+  type       NotificationType
+  title      String
+  body       String?          @db.Text
+  entityType String? // "Lead" | "Conversation" | "Channel"
+  entityId   String?
+  isRead     Boolean          @default(false)
+  readAt     DateTime?
+  createdAt  DateTime         @default(now())
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user     User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, isRead, createdAt]) // notification bell: unread first
+  @@index([userId, isRead, createdAt])
+}
