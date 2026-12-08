@@ -5,8 +5,6 @@ import { requireRole, scopeToBusiness } from "@/lib/rbac";
 import { reRegisterTelegramWebhook } from "@/modules/telegram/telegram.config";
 import { telegramSettingsResponse } from "@/modules/telegram/telegram.view";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 /** Re-register the webhook with the stored secret (after a tunnel URL change). */
 export async function POST() {

@@ -5,8 +5,6 @@ import { requireRole, scopeToBusiness } from "@/lib/rbac";
 import { disconnectTelegram } from "@/modules/telegram/telegram.config";
 import { telegramSettingsResponse } from "@/modules/telegram/telegram.view";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 export async function POST() {
   await connection();

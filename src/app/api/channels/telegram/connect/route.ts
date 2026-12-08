@@ -7,8 +7,6 @@ import { connectTelegram } from "@/modules/telegram/telegram.config";
 import { connectTelegramSchema } from "@/modules/telegram/telegram.schemas";
 import { telegramSettingsResponse } from "@/modules/telegram/telegram.view";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 /** Doc 06 alias for Telegram connect. */
 export async function POST(request: Request) {

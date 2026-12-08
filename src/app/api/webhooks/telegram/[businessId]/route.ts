@@ -6,8 +6,6 @@ import {
 } from "@/modules/telegram/telegram.webhook";
 import { enqueueTelegramWebhook } from "@/modules/telegram/telegram.queue";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 type Context = { params: Promise<{ businessId: string }> };
 

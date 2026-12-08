@@ -4,8 +4,6 @@ import { apiError } from "@/lib/http";
 import { requireRole, scopeToBusiness } from "@/lib/rbac";
 import { testTelegramConnection } from "@/modules/telegram/telegram.config";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 export async function POST() {
   await connection();

@@ -4,8 +4,6 @@ import { apiError } from "@/lib/http";
 import { requireRole, scopeToBusiness } from "@/lib/rbac";
 import { generateTelegramAdminLinkCode } from "@/modules/telegram/telegram.config";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 /** One-time code the admin sends to the bot as `/link <code>`. Expires in 15m. */
 export async function POST() {

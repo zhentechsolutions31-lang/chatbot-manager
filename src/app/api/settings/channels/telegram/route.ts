@@ -11,8 +11,6 @@ import {
 } from "@/modules/telegram/telegram.config";
 import { patchTelegramSchema } from "@/modules/telegram/telegram.schemas";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 async function view(businessId: string) {
   const settings = await getTelegramSettings(businessId);

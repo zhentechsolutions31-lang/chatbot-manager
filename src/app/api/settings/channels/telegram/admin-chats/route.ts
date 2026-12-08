@@ -7,8 +7,6 @@ import { removeTelegramAdminChat } from "@/modules/telegram/telegram.config";
 import { removeAdminChatSchema } from "@/modules/telegram/telegram.schemas";
 import { telegramSettingsResponse } from "@/modules/telegram/telegram.view";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   await connection();

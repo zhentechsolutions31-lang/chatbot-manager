@@ -1,1 +1,1 @@
-export { GET, PATCH, dynamic, runtime } from "@/app/api/settings/channels/telegram/route";
+export { GET, PATCH } from "@/app/api/settings/channels/telegram/route";
